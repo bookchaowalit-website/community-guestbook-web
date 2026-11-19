@@ -1,55 +1,211 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { MAX_ENTRIES, MAX_MESSAGE, MAX_NAME, entriesNoun, parseEntries, removeEntry, signEntry, type Entry } from "@/lib/guestbook";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { AppFoot, AppTop, PlusIcon } from "@/components/app-shell";
+import { MAX_ENTRIES, MAX_MESSAGE, MAX_NAME, entriesNoun, formatSigned, parseEntries, restoreEntry, signEntry, type Entry } from "@/lib/guestbook";
 import { useStoredState } from "@/lib/use-stored-state";
 
 const EMPTY: Entry[] = [];
+const STORAGE_KEY = "guestbook-v2";
+
+type Removed = { entry: Entry; beforeId: string | null; nextId?: string; prevId?: string; viaKeyboard: boolean };
+
+// randomUUID only exists in secure contexts (HTTPS/localhost) and newer browsers.
+function createId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `entry-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// One line of the note per row (App shell rule); a longer note gets Show more.
+function EntryNote({ body }: { body: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => { if (el.dataset.expanded !== "true") setClipped(el.scrollWidth > el.clientWidth); };
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    measure();
+    return () => observer?.disconnect();
+  }, [body]);
+  const long = expanded || clipped || body.includes("\n");
+  return (
+    <>
+      <p ref={ref} id={id} className="as-row-detail" data-expanded={expanded ? "true" : undefined}>{body}</p>
+      {long ? (
+        <button type="button" className="as-plain as-row-more" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 export default function Home() {
-  const [entries, setEntries] = useStoredState("guestbook-v2", EMPTY, parseEntries);
-  const [error, setError] = useState("");
+  const [entries, setEntries] = useStoredState(STORAGE_KEY, EMPTY, parseEntries);
+  const [composing, setComposing] = useState(false);
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  const [toastFocused, setToastFocused] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
+  const signRef = useRef<HTMLButtonElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const toastRef = useRef<HTMLDivElement>(null);
+  const wasComposing = useRef(false);
+  const focusNext = useRef<string[] | null>(null);
 
-  function sign(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const next = signEntry(entries, name, message, crypto.randomUUID(), Date.now());
+  // Opening the composer focuses the name; closing it returns focus to Sign the book.
+  useEffect(() => {
+    if (composing) nameRef.current?.focus();
+    else if (wasComposing.current) signRef.current?.focus();
+    wasComposing.current = composing;
+  }, [composing]);
+  useEffect(() => { if (removed?.viaKeyboard) undoRef.current?.focus(); }, [removed]);
+  // After the toast closes, focus goes to the nearest row still shown, else Sign the book.
+  useEffect(() => {
+    const ids = focusNext.current;
+    if (removed || !ids) return;
+    focusNext.current = null;
+    const rows = [...document.querySelectorAll<HTMLElement>(".as-row[data-entry]")];
+    const row = ids.map((id) => rows.find((r) => r.dataset.entry === id)).find(Boolean);
+    (row?.querySelector<HTMLButtonElement>(".as-danger") ?? signRef.current ?? nameRef.current)?.focus();
+  }, [removed, entries]);
+  // Reserve the toast's height at the bottom so a control focused behind it scrolls clear.
+  const toastShown = removed !== null;
+  useLayoutEffect(() => {
+    const toast = toastRef.current;
+    if (!toastShown || !toast) return;
+    const rootStyle = document.documentElement.style;
+    const reserve = () => rootStyle.setProperty("--as-toast-space", `${toast.offsetHeight + 32}px`);
+    reserve();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(reserve) : null;
+    observer?.observe(toast);
+    return () => { observer?.disconnect(); rootStyle.removeProperty("--as-toast-space"); };
+  }, [toastShown]);
+  // The toast closes 6 s after a removal, but never while it holds focus.
+  useEffect(() => {
+    if (!removed || toastFocused) return;
+    const timer = window.setTimeout(() => setRemoved(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [removed, toastFocused]);
+
+  function cancel() {
+    setComposing(false);
+    setName("");
+    setMessage("");
+    setError("");
+  }
+  function sign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = signEntry(entries, name, message, createId(), Date.now());
     if ("error" in next) { setError(next.error); return; }
     setEntries(next);
-    setName(""); setMessage(""); setError(""); setSaved(true);
-    window.setTimeout(() => setSaved(false), 2200);
+    setAnnouncement(`Signed as ${next[0].name}. Saved on this device.`);
+    cancel();
+  }
+  function remove(entry: Entry, viaKeyboard: boolean) {
+    const index = entries.findIndex((item) => item.id === entry.id);
+    if (index < 0) return;
+    setEntries((current) => current.filter((item) => item.id !== entry.id));
+    setRemoved({ entry, beforeId: entries[index + 1]?.id ?? null, nextId: entries[index + 1]?.id, prevId: entries[index - 1]?.id, viaKeyboard });
+    setAnnouncement(`Removed the entry signed by ${entry.name}. Undo is available for a few seconds.`);
+  }
+  function closeToast(ids?: string[]) {
+    focusNext.current = ids ?? [removed?.nextId, removed?.prevId].filter((id): id is string => Boolean(id));
+    setRemoved(null);
+    setToastFocused(false);
+  }
+  function undo() {
+    if (!removed) return;
+    const { entry, beforeId } = removed;
+    setEntries((current) => restoreEntry(current, entry, beforeId));
+    setAnnouncement(`Restored the entry signed by ${entry.name}.`);
+    closeToast([entry.id]);
   }
 
+  const ready = name.trim() !== "" && message.trim() !== "";
+
   return (
-    <main className="ledger-shell">
-      <header className="ledger-header">
-        <div className="seal" aria-hidden="true">B</div>
-        <div>
-          <p className="eyebrow">BOOKCHAOWALIT · VISITOR REGISTER</p>
-          <h1>Leave a trace.</h1>
-          <p className="lede">A small local guestbook for notes, hellos, and passing thoughts.</p>
+    <div className="as">
+      <a className="as-skip" href="#main">Skip to content</a>
+      <AppTop name="Guestbook" tagline="Leave a note on this device" />
+
+      <main id="main" className="as-page">
+        <div className="as-head">
+          <div>
+            <h1>Guestbook</h1>
+            <p>{`${entries.length} ${entriesNoun(entries.length)} on this device · newest ${MAX_ENTRIES} kept`}</p>
+          </div>
+          <div className="as-tools">
+            {composing ? null : <button ref={signRef} type="button" className="as-button" onClick={() => setComposing(true)}><PlusIcon />Sign the book</button>}
+          </div>
         </div>
-        <div className="header-note"><span>REGISTER 02</span><strong>{String(entries.length).padStart(2, "0")}</strong><span>{entriesNoun(entries.length)} on this device</span></div>
-      </header>
-      <div className="ledger-rule" />
-      <section className="ledger-grid" aria-label="Guestbook register">
-        <form className="signing-page" onSubmit={sign}>
-          <div className="page-heading"><span>Folio 01</span><span>Today&apos;s page</span></div>
-          <h2>Sign the book</h2>
-          <p className="muted">Your entry stays in this browser. No account, inbox, or shared wall.</p>
-          <label><span>Your name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="How should we remember you?" maxLength={MAX_NAME} autoComplete="name" required /></label>
-          <label><span>Your note</span><textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Leave a sentence worth finding later..." rows={5} maxLength={MAX_MESSAGE} required /></label>
-          <div className="form-footer"><button className="ink-button" type="submit">Press the seal <span aria-hidden="true">↗</span></button><span className={saved ? "saved-note" : "form-hint"} role="status">{error || (saved ? "Filed on this device." : `Required fields · local only · newest ${MAX_ENTRIES} kept`)}</span></div>
-        </form>
-        <section className="entries-page" aria-labelledby="entries-heading">
-          <div className="page-heading"><span>Folio 02—{String(Math.max(2, entries.length + 1)).padStart(2, "0")}</span><span>Most recent first</span></div>
-          <div className="entries-heading-row"><h2 id="entries-heading">The visitors</h2><span className="entry-count">{entries.length} / {MAX_ENTRIES}</span></div>
-          {entries.length === 0 ? <div className="empty-register"><span className="empty-mark" aria-hidden="true">—</span><p>The first line is still waiting.</p><span>Sign the left-hand page to open the register.</span></div> : <ol className="entry-list">{entries.map((entry, index) => <li key={entry.id}><span className="entry-index">{String(entries.length - index).padStart(2, "0")}</span><div><div className="entry-meta"><strong>{entry.name}</strong><time dateTime={new Date(entry.at).toISOString()}>{new Date(entry.at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</time></div><p>{entry.message}</p><button type="button" className="remove-entry" onClick={() => setEntries((current) => removeEntry(current, entry.id))} aria-label={`Remove the entry signed by ${entry.name}`}>Remove</button></div></li>)}</ol>}
-        </section>
-      </section>
-      <footer className="ledger-footer"><span>PRIVATE DEVICE REGISTER</span><span>Nothing leaves this tab.</span></footer>
-    </main>
+
+        {composing ? (
+          <form className="as-composer" onSubmit={sign} aria-label="Sign the book" noValidate>
+            <label className="as-field">Your name
+              <input ref={nameRef} value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="How should we remember you?" maxLength={MAX_NAME} autoComplete="name" required aria-describedby={error ? "sign-error" : undefined} />
+            </label>
+            <label className="as-field">Your note
+              <textarea value={message} onChange={(event) => { setMessage(event.target.value); setError(""); }} placeholder="Leave a sentence worth finding later" rows={3} maxLength={MAX_MESSAGE} required aria-describedby={error ? "sign-error" : undefined} />
+            </label>
+            {error ? <p id="sign-error" className="as-error" role="alert">{error}</p> : null}
+            <div className="as-composer-foot">
+              <span className="as-hint">Both fields are required. Up to {MAX_MESSAGE} characters.</span>
+              <div className="as-composer-actions">
+                <button type="button" className="as-plain" onClick={cancel}>Cancel</button>
+                <button type="submit" className="as-button" disabled={!ready}>Sign</button>
+              </div>
+            </div>
+          </form>
+        ) : null}
+
+        {entries.length ? (
+          <ol className="as-list" aria-label="Entries, newest first">
+            {entries.map((entry) => (
+              <li className="as-row" key={entry.id} data-entry={entry.id}>
+                <div>
+                  <h2 className="as-entry-name">{entry.name}</h2>
+                  <EntryNote body={entry.message} />
+                  <p className="as-row-meta"><time dateTime={new Date(entry.at).toISOString()}>{formatSigned(entry.at)}</time></p>
+                </div>
+                <button type="button" className="as-plain as-danger" aria-label={`Remove the entry signed by ${entry.name}`} onClick={(event) => remove(entry, event.detail === 0)}>Remove</button>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="as-list as-empty">
+            <strong>No entries yet</strong>
+            Press Sign the book to leave the first note.
+          </div>
+        )}
+
+        <p className="as-note">Saved in this browser only. No account, no inbox, no shared wall: nothing leaves this tab.</p>
+      </main>
+
+      <p className="as-sr" role="status" aria-live="polite">{announcement}</p>
+      {removed ? (
+        <div
+          ref={toastRef}
+          className="as-toast"
+          role="group"
+          aria-label="Undo remove"
+          onFocus={() => setToastFocused(true)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setToastFocused(false); }}
+          onKeyDown={(event) => { if (event.key === "Escape") closeToast(); }}
+        >
+          <span>Removed {removed.entry.name}</span>
+          <button ref={undoRef} type="button" className="as-plain" onClick={undo} aria-label="Undo remove">Undo</button>
+        </div>
+      ) : null}
+
+      <AppFoot source="https://github.com/bookchaowalit-website/community-guestbook-web" />
+    </div>
   );
 }

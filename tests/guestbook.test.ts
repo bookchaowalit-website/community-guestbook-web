@@ -71,3 +71,20 @@ describe("edge cases", () => {
     expect(entriesNoun(0)).toBe("entries");
   });
 });
+
+describe("restoreEntry and formatSigned", () => {
+  const a = { id: "a", name: "A", message: "1", at: 0 };
+  const b = { id: "b", name: "B", message: "2", at: 0 };
+  const c = { id: "c", name: "C", message: "3", at: 0 };
+  it("puts an entry back before its old neighbour, at the end when it had none, and never twice", async () => {
+    const { restoreEntry } = await import("@/lib/guestbook");
+    expect(restoreEntry([a, c], b, "c").map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(restoreEntry([a, b], c, null).map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(restoreEntry([a, b], c, "gone").map((e) => e.id)).toEqual(["a", "b", "c"]);
+    expect(restoreEntry([a, b], b, null)).toEqual([a, b]);
+  });
+  it("formats a timestamp as a UTC calendar date", async () => {
+    const { formatSigned } = await import("@/lib/guestbook");
+    expect(formatSigned(Date.UTC(2026, 10, 12, 23, 30))).toBe("12 Nov 2026");
+  });
+});

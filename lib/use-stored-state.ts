@@ -1,39 +1,69 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
-/**
- * State mirrored to localStorage. The first render always uses `initial` so the
- * server and client markup match; the stored value is read after mount and run
- * through `parse`, which should return null for missing or invalid data.
- * Pass a stable (module-level) `parse` function.
- */
+// State mirrored to localStorage through useSyncExternalStore: the server render and the first client
+// render use `initial` (so markup matches), then the stored value is read once per key and cached.
+// `parse` must return null for missing or invalid data; the initial value is used then.
+
+type Listener = () => void;
+const listeners = new Map<string, Set<Listener>>();
+const cache = new Map<string, unknown>();
+
+function storage(): Storage | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined; // blocked storage (privacy mode) throws on access
+  }
+}
+
+export function readStored<T>(key: string, initial: T, parse: (raw: string | null) => T | null): T {
+  if (cache.has(key)) return cache.get(key) as T;
+  let value: T | null = null;
+  try {
+    value = parse(storage()?.getItem(key) ?? null);
+  } catch {
+    value = null;
+  }
+  const result = value ?? initial;
+  cache.set(key, result);
+  return result;
+}
+
+export function writeStored<T>(key: string, value: T) {
+  cache.set(key, value);
+  try {
+    storage()?.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage can be full or blocked; the in-memory value still works for this visit.
+  }
+  listeners.get(key)?.forEach((listener) => listener());
+}
+
+export function subscribeStored(key: string, listener: Listener) {
+  const set = listeners.get(key) ?? new Set<Listener>();
+  set.add(listener);
+  listeners.set(key, set);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+/** Test helper: forget cached values so the next read goes back to storage. */
+export function resetStoredCache() {
+  cache.clear();
+}
+
 export function useStoredState<T>(key: string, initial: T, parse: (raw: string | null) => T | null) {
-  const [value, setValue] = useState<T>(initial);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    let stored: T | null = null;
-    try {
-      stored = parse(window.localStorage.getItem(key));
-    } catch {
-      stored = null;
-    }
-    // Hydrating from browser-only storage after mount is the intended use of this effect.
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (stored !== null) setValue(stored);
-    setReady(true);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [key, parse]);
-
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Storage can be full or blocked (private mode); the in-memory state still works.
-    }
-  }, [key, value, ready]);
-
-  return [value, setValue, ready] as const;
+  const subscribe = useCallback((listener: Listener) => subscribeStored(key, listener), [key]);
+  const value = useSyncExternalStore(subscribe, () => readStored(key, initial, parse), () => initial);
+  const setValue = useCallback(
+    (next: T | ((previous: T) => T)) => {
+      const previous = readStored(key, initial, parse);
+      writeStored(key, typeof next === "function" ? (next as (previous: T) => T)(previous) : next);
+    },
+    [key, initial, parse],
+  );
+  return [value, setValue] as const;
 }

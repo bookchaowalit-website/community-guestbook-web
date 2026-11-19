@@ -28,7 +28,7 @@ export function entriesNoun(count: number): string {
 export function signEntry(entries: Entry[], name: string, message: string, id: string, at: number): Entry[] | { error: string } {
   const cleanName = clipText(name.trim(), MAX_NAME);
   const cleanMessage = clipText(message.trim(), MAX_MESSAGE);
-  if (!hasVisibleText(cleanName) || !hasVisibleText(cleanMessage)) return { error: "Add both a name and a note before pressing the seal." };
+  if (!hasVisibleText(cleanName) || !hasVisibleText(cleanMessage)) return { error: "Add both a name and a note before you sign." };
   return [{ id, name: cleanName, message: cleanMessage, at }, ...entries].slice(0, MAX_ENTRIES);
 }
 
@@ -55,4 +55,17 @@ export function parseEntries(raw: string | null): Entry[] | null {
 /** Remove one entry by id (every entry lives on this device, so any may be removed). */
 export function removeEntry(entries: Entry[], id: string): Entry[] {
   return entries.filter((entry) => entry.id !== id);
+}
+
+/** Put a removed entry back before the entry that followed it (or at the end), for Undo. */
+export function restoreEntry(entries: Entry[], entry: Entry, beforeId: string | null): Entry[] {
+  if (entries.some((item) => item.id === entry.id)) return entries;
+  const at = beforeId === null ? -1 : entries.findIndex((item) => item.id === beforeId);
+  const next = at < 0 ? [...entries, entry] : [...entries.slice(0, at), entry, ...entries.slice(at)];
+  return next.slice(0, MAX_ENTRIES);
+}
+
+/** "12 Nov 2026" for a timestamp, read in UTC so server and client agree. */
+export function formatSigned(at: number): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(at));
 }
