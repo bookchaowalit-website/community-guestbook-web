@@ -8,7 +8,10 @@ import { useStoredState } from "@/lib/use-stored-state";
 const EMPTY: Entry[] = [];
 const STORAGE_KEY = "guestbook-v2";
 
-type Removed = { entry: Entry; beforeId: string | null; nextId?: string; prevId?: string; viaKeyboard: boolean };
+// beforeId: the entry that followed it when it was removed. nextId / prevId: the rows shown around it, for focus.
+type RemovedEntry = { entry: Entry; beforeId: string | null; nextId?: string; prevId?: string };
+type RemovedBatch = { entries: RemovedEntry[]; viaKeyboard: boolean };
+const removedLabel = (entries: RemovedEntry[]) => (entries.length === 1 ? `Removed ${entries[0].entry.name}` : `Removed ${entries.length} entries`);
 
 // randomUUID only exists in secure contexts (HTTPS/localhost) and newer browsers.
 function createId(): string {
@@ -50,7 +53,11 @@ export default function Home() {
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [removed, setRemoved] = useState<Removed | null>(null);
+  // Every removal still inside the Undo window: one Undo puts them all back where they were.
+  const [removed, setRemovedState] = useState<RemovedBatch | null>(null);
+  // The latest batch, so two removals before a re-render still both land in it.
+  const removedRef = useRef<RemovedBatch | null>(null);
+  const setRemoved = (batch: RemovedBatch | null) => { removedRef.current = batch; setRemovedState(batch); };
   const [toastFocused, setToastFocused] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
@@ -88,10 +95,10 @@ export default function Home() {
     observer?.observe(toast);
     return () => { observer?.disconnect(); rootStyle.removeProperty("--as-toast-space"); };
   }, [toastShown]);
-  // The toast closes 6 s after a removal, but never while it holds focus.
+  // The toast closes 6 s after the latest removal (each removal restarts it), but never while it holds focus.
   useEffect(() => {
     if (!removed || toastFocused) return;
-    const timer = window.setTimeout(() => setRemoved(null), 6000);
+    const timer = window.setTimeout(() => { removedRef.current = null; setRemovedState(null); }, 6000);
     return () => window.clearTimeout(timer);
   }, [removed, toastFocused]);
 
@@ -113,20 +120,27 @@ export default function Home() {
     const index = entries.findIndex((item) => item.id === entry.id);
     if (index < 0) return;
     setEntries((current) => current.filter((item) => item.id !== entry.id));
-    setRemoved({ entry, beforeId: entries[index + 1]?.id ?? null, nextId: entries[index + 1]?.id, prevId: entries[index - 1]?.id, viaKeyboard });
-    setAnnouncement(`Removed the entry signed by ${entry.name}. Undo is available for a few seconds.`);
+    const removal: RemovedEntry = { entry, beforeId: entries[index + 1]?.id ?? null, nextId: entries[index + 1]?.id, prevId: entries[index - 1]?.id };
+    const removals = [...(removedRef.current?.entries ?? []), removal];
+    setRemoved({ entries: removals, viaKeyboard });
+    setAnnouncement(removals.length === 1 ? `Removed the entry signed by ${entry.name}. Undo is available for a few seconds.` : `Removed ${removals.length} entries. Undo is available for a few seconds.`);
   }
   function closeToast(ids?: string[]) {
-    focusNext.current = ids ?? [removed?.nextId, removed?.prevId].filter((id): id is string => Boolean(id));
+    const last = removedRef.current?.entries.at(-1);
+    // Dismissed: the row after the removed one, else the one before it.
+    focusNext.current = ids ?? [last?.nextId, last?.prevId].filter((id): id is string => Boolean(id));
     setRemoved(null);
     setToastFocused(false);
   }
   function undo() {
-    if (!removed) return;
-    const { entry, beforeId } = removed;
-    setEntries((current) => restoreEntry(current, entry, beforeId));
-    setAnnouncement(`Restored the entry signed by ${entry.name}.`);
-    closeToast([entry.id]);
+    const removals = removedRef.current?.entries;
+    if (!removals?.length) return;
+    // Latest removal first: each goes back before the entry that followed it when it was removed.
+    setEntries((current) => removals.reduceRight((list, { entry, beforeId }) => restoreEntry(list, entry, beforeId), current));
+    const latest = removals[removals.length - 1].entry;
+    setAnnouncement(removals.length === 1 ? `Restored the entry signed by ${latest.name}.` : `Restored ${removals.length} entries.`);
+    // Undone: back to the restored row the user removed last.
+    closeToast([latest.id]);
   }
 
   const ready = name.trim() !== "" && message.trim() !== "";
@@ -200,8 +214,8 @@ export default function Home() {
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setToastFocused(false); }}
           onKeyDown={(event) => { if (event.key === "Escape") closeToast(); }}
         >
-          <span>Removed {removed.entry.name}</span>
-          <button ref={undoRef} type="button" className="as-plain" onClick={undo} aria-label="Undo remove">Undo</button>
+          <span>{removedLabel(removed.entries)}</span>
+          <button ref={undoRef} type="button" className="as-plain" onClick={undo} aria-label={removed.entries.length === 1 ? "Undo remove" : `Undo remove of ${removed.entries.length} entries`}>Undo</button>
         </div>
       ) : null}
 
