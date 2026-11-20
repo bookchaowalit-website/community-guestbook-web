@@ -135,12 +135,23 @@ export default function Home() {
   function undo() {
     const removals = removedRef.current?.entries;
     if (!removals?.length) return;
-    // Latest removal first: each goes back before the entry that followed it when it was removed.
-    setEntries((current) => removals.reduceRight((list, { entry, beforeId }) => restoreEntry(list, entry, beforeId), current));
-    const latest = removals[removals.length - 1].entry;
-    setAnnouncement(removals.length === 1 ? `Restored the entry signed by ${latest.name}.` : `Restored ${removals.length} entries.`);
-    // Undone: back to the restored row the user removed last.
-    closeToast([latest.id]);
+    // Latest removal first: each goes back before the entry that followed it when it was removed. The book keeps
+    // only the newest MAX_ENTRIES, so on a full book an entry older than all of them cannot come back: count
+    // what really did, and say so.
+    let back = new Set<string>();
+    setEntries((current) => {
+      const next = removals.reduceRight((list, { entry, beforeId }) => restoreEntry(list, entry, beforeId), current);
+      back = new Set(removals.filter(({ entry }) => next.some((item) => item.id === entry.id) && !current.some((item) => item.id === entry.id)).map(({ entry }) => entry.id));
+      return back.size ? next : current;
+    });
+    const restored = removals.filter(({ entry }) => back.has(entry.id));
+    const full = `The book keeps only the newest ${MAX_ENTRIES} entries.`;
+    if (!restored.length) setAnnouncement(removals.length === 1 ? `Could not restore the entry signed by ${removals[0].entry.name}. ${full}` : `Could not restore the ${removals.length} entries. ${full}`);
+    else if (restored.length < removals.length) setAnnouncement(`Restored ${restored.length} of ${removals.length} entries. ${full}`);
+    else setAnnouncement(removals.length === 1 ? `Restored the entry signed by ${restored[0].entry.name}.` : `Restored ${removals.length} entries.`);
+    // Undone: back to the restored row the user removed last; nothing came back: next to where it was.
+    const latest = restored.at(-1);
+    closeToast(latest ? [latest.entry.id] : undefined);
   }
 
   const ready = name.trim() !== "" && message.trim() !== "";
@@ -187,7 +198,7 @@ export default function Home() {
                 <div>
                   <h2 className="as-entry-name">{entry.name}</h2>
                   <EntryNote body={entry.message} />
-                  <p className="as-row-meta"><time dateTime={new Date(entry.at).toISOString()}>{formatSigned(entry.at)}</time></p>
+                  <p className="as-row-meta"><time dateTime={new Date(entry.at).toISOString()} suppressHydrationWarning>{formatSigned(entry.at)}</time></p>
                 </div>
                 <button type="button" className="as-plain as-danger" aria-label={`Remove the entry signed by ${entry.name}`} onClick={(event) => remove(entry, event.detail === 0)}>Remove</button>
               </li>

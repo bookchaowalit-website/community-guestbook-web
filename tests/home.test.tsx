@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/font/google", () => ({ Geist: () => ({ variable: "font-geist" }) }));
 import Home from "@/app/page";
-import RootLayout, { metadata } from "@/app/layout";
+import RootLayout from "@/app/layout";
 
 describe("home page", () => {
   it("renders the empty register on the App shell with the local-only notice and the entry limit", () => {
@@ -19,9 +19,29 @@ describe("home page", () => {
     expect(html).toContain('href="#main"');
   });
 
-  it("puts the font variable on <html> and the site's own domain in metadata", () => {
+  it("puts the font variable on <html>", () => {
     const html = renderToString(<RootLayout><p>child</p></RootLayout>);
     expect(html).toMatch(/<html lang="en" class="[^"]+"/);
-    expect(String(metadata.metadataBase)).toBe("https://guestbook.bookchaowalit.com/");
+  });
+});
+
+describe("metadataBase", () => {
+  // SITE_URL is read when lib/site loads, so set the env first and import the layout fresh.
+  async function metadataBaseWith(siteUrl: string | undefined) {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", siteUrl as string);
+    try {
+      const { metadata } = await import("@/app/layout");
+      return String(metadata.metadataBase);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+  it("falls back to the site's own domain when NEXT_PUBLIC_SITE_URL is unset", async () => {
+    expect(await metadataBaseWith(undefined)).toBe("https://guestbook.bookchaowalit.com/");
+    expect(await metadataBaseWith("")).toBe("https://guestbook.bookchaowalit.com/");
+  });
+  it("uses NEXT_PUBLIC_SITE_URL when a deployment sets it", async () => {
+    expect(await metadataBaseWith("https://preview.example.com")).toBe("https://preview.example.com/");
   });
 });

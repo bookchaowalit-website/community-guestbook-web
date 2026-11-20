@@ -65,7 +65,11 @@ export function restoreEntry(entries: Entry[], entry: Entry, beforeId: string | 
   return next.slice(0, MAX_ENTRIES);
 }
 
-/** "12 Nov 2026" for a timestamp, read in UTC so server and client agree. */
+/**
+ * "12 Nov 2026" for a timestamp, in the reader's own time zone (the day they signed, not the UTC day).
+ * Entries are only rendered after mount (the server snapshot is an empty book), so this never runs during
+ * hydration and cannot cause a server/client mismatch.
+ */
 export function formatSigned(at: number): string {
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(at));
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(at));
 }

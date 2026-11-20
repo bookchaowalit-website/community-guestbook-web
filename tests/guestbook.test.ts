@@ -83,8 +83,17 @@ describe("restoreEntry and formatSigned", () => {
     expect(restoreEntry([a, b], c, "gone").map((e) => e.id)).toEqual(["a", "b", "c"]);
     expect(restoreEntry([a, b], b, null)).toEqual([a, b]);
   });
-  it("formats a timestamp as a UTC calendar date", async () => {
+  it("formats a timestamp as a calendar date in the browser's own time zone", async () => {
     const { formatSigned } = await import("@/lib/guestbook");
-    expect(formatSigned(Date.UTC(2026, 10, 12, 23, 30))).toBe("12 Nov 2026");
+    const saved = process.env.TZ;
+    try {
+      // 00:30 on 19 Nov in Bangkok is still 18 Nov in UTC: the reader sees the day they signed.
+      process.env.TZ = "Asia/Bangkok";
+      expect(formatSigned(Date.UTC(2026, 10, 18, 17, 30))).toBe("19 Nov 2026");
+      process.env.TZ = "America/New_York";
+      expect(formatSigned(Date.UTC(2026, 10, 18, 3, 0))).toBe("17 Nov 2026");
+    } finally {
+      if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
+    }
   });
 });

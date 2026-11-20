@@ -176,4 +176,38 @@ describe("batch Undo", () => {
     // Back on the restored row removed last (it was second in the list).
     expect(document.activeElement).toBe(removeButton(1));
   });
+
+  it("Undo on a full book never claims a restore that did not happen", () => {
+    act(() => root.unmount());
+    // A full book: 40 entries, newest first.
+    localStorage.setItem("guestbook-v2", JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ id: `full-${i}`, name: `Guest ${i}`, message: "Hi", at: 1710000000000 - i }))));
+    resetStoredCache();
+    root = createRoot(host);
+    act(() => root.render(<Home />));
+    // Remove the oldest, then sign a new one: the book is full again with newer entries.
+    click(removeButton(39), 1);
+    signAs("Newcomer", "Fresh note");
+    expect(rowIds()).toHaveLength(40);
+    click(undoButton(), 1);
+    expect(rowIds()).not.toContain("full-39");
+    const status = host.querySelector(".as-sr[role=status]")!.textContent!;
+    expect(status).not.toMatch(/^Restored/);
+    expect(status).toContain("newest 40");
+    expect(host.querySelector(".as-toast")).toBeNull();
+  });
+
+  it("a partial restore on a full book says how many came back", () => {
+    act(() => root.unmount());
+    localStorage.setItem("guestbook-v2", JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ id: `full-${i}`, name: `Guest ${i}`, message: "Hi", at: 1710000000000 - i }))));
+    resetStoredCache();
+    root = createRoot(host);
+    act(() => root.render(<Home />));
+    click(removeButton(0), 1);
+    click(removeButton(38), 1);
+    signAs("Newcomer", "Fresh note");
+    click(undoButton(), 1);
+    expect(rowIds()).toContain("full-0");
+    expect(rowIds()).not.toContain("full-39");
+    expect(host.querySelector(".as-sr[role=status]")!.textContent).toMatch(/^Restored 1 of 2 entries\./);
+  });
 });
