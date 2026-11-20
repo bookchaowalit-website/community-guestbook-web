@@ -211,3 +211,53 @@ describe("batch Undo", () => {
     expect(host.querySelector(".as-sr[role=status]")!.textContent).toMatch(/^Restored 1 of 2 entries\./);
   });
 });
+
+describe("no-op writes and late fonts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, "fonts");
+  });
+  const seed = (entries: object[]) => {
+    act(() => root.unmount());
+    localStorage.setItem("guestbook-v2", JSON.stringify(entries));
+    resetStoredCache();
+    root = createRoot(host);
+    act(() => root.render(<Home />));
+  };
+
+  it("an Undo that restores nothing writes nothing (another tab's save survives)", () => {
+    seed(Array.from({ length: 40 }, (_, i) => ({ id: `full-${i}`, name: `Guest ${i}`, message: "Hi", at: 1710000000000 - i })));
+    const rows = () => [...host.querySelectorAll<HTMLElement>(".as-row[data-entry]")];
+    act(() => { rows()[39].querySelector<HTMLButtonElement>(".as-danger")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+    signAs("Newcomer", "Fresh note");
+    const setItem = vi.spyOn(localStorage, "setItem");
+    press(host.querySelector<HTMLButtonElement>(".as-toast button")!, 1);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("measures again when fonts are ready or finish loading, so text a late font clips gets Show more", async () => {
+    let fontsReady!: () => void;
+    const ready = new Promise<void>((resolve) => { fontsReady = resolve; });
+    const listeners: Record<string, () => void> = {};
+    Object.defineProperty(document, "fonts", { configurable: true, value: { ready, addEventListener: vi.fn((type: string, fn: () => void) => { listeners[type] = fn; }), removeEventListener: vi.fn() } });
+    let wide = 200;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("as-row-detail") ? wide : 200;
+    });
+    seed([{ id: "a", name: "Ann", message: "A note that fits with the fallback font", at: 1710000000000 }]);
+    expect(button("Show more")).toBeUndefined();
+    wide = 260;
+    await act(async () => { fontsReady(); await ready; });
+    expect(button("Show more")).toBeDefined();
+    // A font that loads later still triggers a measure through loadingdone.
+    seed([{ id: "b", name: "Bo", message: "Another note", at: 1710000000001 }]);
+    wide = 200;
+    act(() => { listeners.loadingdone(); });
+    expect(button("Show more")).toBeUndefined();
+    wide = 260;
+    act(() => { listeners.loadingdone(); });
+    expect(button("Show more")).toBeDefined();
+  });
+});
+
