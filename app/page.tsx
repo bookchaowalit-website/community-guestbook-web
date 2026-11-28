@@ -221,7 +221,7 @@ export default function Home() {
           </div>
         )}
 
-        <p className="as-note">Saved in this browser only. No account, no inbox, no shared wall: nothing leaves this tab.</p>
+        <p className="as-note">Saved in this browser only. No account, no inbox, no shared wall: entries are not sent anywhere.</p>
       </main>
 
       <p className="as-sr" role="status" aria-live="polite">{announcement}</p>

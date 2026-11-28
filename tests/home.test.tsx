@@ -13,7 +13,7 @@ describe("home page", () => {
     expect(html).toContain("No entries yet");
     expect(html).toContain("Press Sign the book to leave the first note.");
     expect(html).not.toContain("left-hand page");
-    expect(html).toContain("nothing leaves this tab");
+    expect(html).toContain("entries are not sent anywhere");
     expect(html).toContain("newest 40 kept");
     expect(html).toContain('href="https://bookchaowalit.com/"');
     expect(html).toContain('href="#main"');
