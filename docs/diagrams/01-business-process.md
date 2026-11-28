@@ -9,10 +9,9 @@ Last reviewed: 2026-11-28 · commit `d089393`
 ```mermaid
 flowchart LR
   PUSH["push to main"] --> CI["CI: shared Node workflow + security scan"]
-  PUSH -. "no auto deploy: Git link names old repo [ต้องยืนยัน]" .-> VERCEL["Vercel project"]
-  OWNER["owner runs Vercel CLI deploy, separate from CI"] --> VERCEL
-  VERCEL --> SITE["live site"]
-  SITE -. "live lags main until Git relink, 9bbdc17 on 2026-10-23, no Undo [ต้องยืนยัน]" .-> PAGE["app/page.tsx client page, as in main"]
+  PUSH -->|"Vercel Git link deploys main, verified 2026-11-28"| VERCEL["Vercel project"]
+  VERCEL -->|"production = main HEAD 26d06f9, latest deploy via Vercel Git, verified 2026-11-28"| SITE["live site"]
+  SITE --> PAGE["app/page.tsx client page, as in main"]
   PAGE --> LOAD{"localStorage guestbook-v2 readable and valid?"}
   LOAD -->|"no, bad JSON or blocked"| EMPTYB["empty book"]
   LOAD -->|yes| LIST["entries via parseEntries: bad shape, repeated ids dropped, max 40"]
@@ -58,11 +57,11 @@ To-Be จาก `docs/UPGRADE-PLAN.md` §Backlog (ไม่มี diagram ให
 
 | ID | As-Is → To-Be | Status | Owner | Evidence |
 |---|---|---|---|---|
-| G1 | push ไป main ไม่ deploy (Vercel link ชี้ repo เดิม deploy ด้วย CLI) → Vercel Git เชื่อม repo นี้ push แล้ว deploy | decide | owner | `PRODUCT.md` §Live URL and deploy state (owner action D9, เขียนไว้ 2026-10-23) |
+| G1 | push ไป main ไม่ deploy (Vercel link ชี้ repo เดิม deploy ด้วย CLI) → Vercel Git เชื่อม repo นี้ push แล้ว deploy | done | owner | `PRODUCT.md` §Live URL and deploy state (owner action D9, เขียนไว้ 2026-10-23); Vercel API 2026-11-28: project `bookchaowalit-guestbook-frontend` Git link → `bookchaowalit-website/community-guestbook-web`, production branch `main` |
 | G2 | ลบได้อย่างเดียว → แก้ entry ในที่เดิม | todo | claude | `docs/UPGRADE-PLAN.md` §Backlog P2 |
 | G3 | ไม่มี browser smoke test ใน CI → Playwright smoke การเซ็นสมุด | todo | claude | `docs/UPGRADE-PLAN.md` §Backlog P1; ไม่มี playwright ใน `package.json` |
 | G4 | ไม่มี export → export สมุดเป็น JSON หรือหน้าพิมพ์ | todo | claude | `docs/UPGRADE-PLAN.md` §Backlog P2 |
 
 ## Open questions
 
-- สถานะ Vercel Git link ปัจจุบัน [ต้องยืนยัน]: `PRODUCT.md` เขียนไว้ 2026-10-23 ว่า push ไป main ไม่ deploy; ตรวจที่ Vercel ก่อนเชื่อว่ายังเป็นจริง
+- เรื่อง deploy ไม่มีคำถามค้าง: Vercel Git link ชี้ repo นี้ branch `main` (ตรวจ 2026-11-28) production = main HEAD 26d06f9
