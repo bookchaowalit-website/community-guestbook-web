@@ -12,7 +12,7 @@ flowchart LR
   PUSH -. "no auto deploy: Git link names old repo [ต้องยืนยัน]" .-> VERCEL["Vercel project"]
   OWNER["owner runs Vercel CLI deploy, separate from CI"] --> VERCEL
   VERCEL --> SITE["live site"]
-  SITE --> PAGE["app/page.tsx client page"]
+  SITE -. "live lags main until Git relink, 9bbdc17 on 2026-10-23, no Undo [ต้องยืนยัน]" .-> PAGE["app/page.tsx client page, as in main"]
   PAGE --> LOAD{"localStorage guestbook-v2 readable and valid?"}
   LOAD -->|"no, bad JSON or blocked"| EMPTYB["empty book"]
   LOAD -->|yes| LIST["entries via parseEntries: bad shape, repeated ids dropped, max 40"]
@@ -21,11 +21,16 @@ flowchart LR
   VIEW --> SIGN["visitor enters name and note"]
   SIGN --> VAL{"signEntry: both visible after trim and invisible-char strip?"}
   VAL -->|no| ERR["error: add both a name and a note"]
-  VAL -->|yes| WRITE["clip to 60 and 500, new entry first, keep newest 40"]
+  VAL -->|yes| ADDN["clip to 60 and 500, new entry first, keep newest 40"]
+  ADDN --> WRITE["save book to localStorage"]
   VIEW --> RM["Remove, toast with Undo: restoreEntry"]
-  RM --> WRITE
-  WRITE --> TABS["storage event refreshes other tabs"]
+  RM --> DEL["remove: filter by id"]
+  DEL --> WRITE
+  DEL --> UNDO["Undo in toast: restoreEntry before its old neighbour, else at the end"]
+  UNDO --> WRITE
+  WRITE --> STALE["no storage listener: other open tabs keep their copy until reload and may overwrite"]
   WRITE -->|"storage blocked or full"| MEM["kept in memory for this visit only"]
+  SRV["server request error: instrumentation onRequestError"] -. "only if DSN set, same scrub" .-> SENTRY
   PAGE -. "error, only if NEXT_PUBLIC_SENTRY_DSN set" .-> SENTRY["Sentry, errors only: beforeSend drops request, user, breadcrumbs, extra, stack vars and URL queries"]
   MCPCALL["MCP client POST /api/mcp, edge runtime"] --> MCP{"handleRpc in lib/mcp.ts"}
   MCP -->|"initialize, ping, tools/list"| INFO["answers"]
