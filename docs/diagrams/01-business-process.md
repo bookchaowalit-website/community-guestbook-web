@@ -9,7 +9,7 @@ Last reviewed: 2026-11-28 · commit `d089393`
 ```mermaid
 flowchart LR
   PUSH["push to main"] --> CI["CI: shared Node workflow + security scan"]
-  PUSH -->|"Vercel Git link deploys main, verified 2026-11-28"| VERCEL["Vercel project"]
+  PUSH -->|"Vercel Git link builds main, production updates when the build succeeds, verified 2026-11-28"| VERCEL["Vercel project"]
   VERCEL -->|"production = main HEAD 26d06f9, latest deploy via Vercel Git, verified 2026-11-28"| SITE["live site"]
   SITE --> PAGE["app/page.tsx client page, as in main"]
   PAGE --> LOAD{"localStorage guestbook-v2 readable and valid?"}
