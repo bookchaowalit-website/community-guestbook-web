@@ -3,7 +3,7 @@
 A browser-only visitor register: sign with a name and a note, and the entry is filed on this device (newest 40 kept,
 most recent first). There is no shared wall, account or moderation; nothing leaves the browser tab.
 
-Live: https://guestbook.bookchaowalit.com (deployed by Vercel CLI; it can lag `main`, see `PRODUCT.md`).
+Live: https://guestbook.bookchaowalit.com (Vercel project Git-linked to `main`, a push to `main` starts a deploy; see `PRODUCT.md`).
 
 ## What it does
 

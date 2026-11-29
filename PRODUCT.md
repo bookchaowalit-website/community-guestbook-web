@@ -30,10 +30,9 @@ A portfolio visitor who wants to see a small, careful form-and-list UI.
 ## Live URL and deploy state
 
 - Live: https://guestbook.bookchaowalit.com (HTTP 200 on 2026-10-23).
-- The Vercel project `bookchaowalit-guestbook-frontend` is deployed by CLI only. Its Git link names the old repository
-  (`bookchaowalit/bookchaowalit-guestbook-frontend`), so a push to `main` does not deploy. The last production deploy
-  is the CVE patch (2026-10-23 12:06, CLI, commit 9bbdc17); later commits (tests, Sentry, canonical URL fix) stay
-  undeployed until the owner reconnects Vercel Git to this repository (owner action D9).
+- The Vercel project `bookchaowalit-guestbook-frontend` is Git-linked to this repository with production branch
+  `main`, so a push to `main` starts a production deploy (production updates once the build succeeds) (verified 2026-11-28 via the Vercel API). Production was at `main` HEAD 26d06f9
+  on that date (last deploy made via Vercel Git). CI and the Vercel deploy run separately.
 - `NEXT_PUBLIC_SENTRY_DSN` is set on the Vercel project (Sentry project `community-guestbook-web`, org
   `personal-yu0`); it takes effect on the next deploy.
 
